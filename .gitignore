@@ -1,0 +1,11 @@
+.venv/
+uv.lock
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+runs/
+models/*.task
+samples/*.mp4
+.DS_Store
+Thumbs.db
