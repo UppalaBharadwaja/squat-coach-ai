@@ -1,0 +1,32 @@
+[project]
+name = "squat-coach-ai"
+version = "0.1.0"
+description = "Document-grounded AI barbell squat side-view analysis prototype"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "anthropic>=0.40.0",
+    "fastapi>=0.115.0",
+    "pydantic>=2.9.0",
+    "python-dotenv>=1.0.1",
+    "python-multipart>=0.0.12",
+    "pyyaml>=6.0.2",
+]
+
+[project.optional-dependencies]
+local = [
+    "httpx>=0.28.0",
+    "mediapipe>=0.10.18",
+    "numpy>=1.26.4,<2.3.0",
+    "opencv-contrib-python>=4.10.0.84",
+    "scipy>=1.14.0",
+    "uvicorn[standard]>=0.32.0",
+    "yt-dlp>=2024.11.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

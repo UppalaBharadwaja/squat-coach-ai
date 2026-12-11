@@ -1,0 +1,333 @@
+version: "1.0"
+document:
+  title: "The Squat (Reference Chapter)"
+  figures_referenced: "Figure 2-1 through Figure 2-23"
+  page_citation_note: "Supplied text extract had no PDF page-break markers for reference pages 1-35; section and figure citations are exact, reference_page is null pending PDF inspection."
+
+global_app_parameters:
+  min_landmark_visibility: 0.55
+  min_side_view_confidence: 0.65
+  min_bar_track_coverage: 0.65
+  min_torso_length_px: 45.0
+
+criteria:
+  - id: DEPTH
+    name: "Full Squat Depth (Hip Below Patella Top)"
+    statement: "At the bottom of the full squat, the hip joint (apex in the crease of the shorts, point B) must drop below level with the top of the patella (point A). Partial squats above parallel do not meet the standard."
+    source:
+      section: "The Squat; Squat Depth - Safety and Importance"
+      figures: ["Fig. 2-1", "Fig. 2-10"]
+      reference_page: null
+    assessability: side_view_yes
+    measurement:
+      metric: hip_below_knee_norm
+      unit: "torso_lengths"
+      kind: estimate
+      description: "(hip_y - knee_y) / torso_length_px at bottom frame (positive = hip center below knee center)"
+    document_threshold: "Hip crease drops below horizontal plane through top of patella (hip_below_knee > 0)."
+    threshold_origin: document
+    app_parameters:
+      operator: gt
+      threshold: 0.0
+      uncertainty_band: 0.03
+      notes: "MediaPipe returns joint centers rather than shorts crease and patella top; +/-0.03 torso lengths around 0 is treated as cannot_assess."
+    coaching_cues:
+      fail: "Squat deeper until the hip crease drops clearly below the top of the knee; ensure knees are shoved out and gaze is fixed on the floor 4-5 ft ahead."
+      pass: "Full depth reached with hip dropping below knee level, engaging the posterior chain."
+
+  - id: BACK-ANGLE-BOTTOM
+    name: "Bottom Back Angle (~45° Inclined Torso)"
+    statement: "At the bottom position of the low-bar squat, the back is inclined at about a 45-degree angle to the horizontal floor — not vertical (which fails to load the hamstrings) and not excessively horizontal (chest flopping forward)."
+    source:
+      section: "Loaded Human Movement; Learning to Squat - Generating hip drive; The Important Things You're Going to Do Wrong"
+      figures: ["Fig. 2-5", "Fig. 2-13", "Fig. 2-22"]
+      reference_page: null
+    assessability: side_view_yes
+    measurement:
+      metric: back_angle_bottom_deg
+      unit: "degrees"
+      kind: estimate
+      description: "Acute angle between hip-to-shoulder torso line and horizontal floor at bottom frame (90° = vertical, 0° = horizontal)."
+    document_threshold: "About 45 degrees (no numerical tolerance stated in document)."
+    threshold_origin: app_defined
+    app_parameters:
+      operator: between
+      min_deg: 30.0
+      max_deg: 60.0
+      target_deg: 45.0
+      uncertainty_deg: 3.0
+      notes: "Document says 'about 45-degree angle' with no band; [30, 60] deg with 3 deg edge margin is app-defined."
+    coaching_cues:
+      fail_too_vertical: "Torso is more vertical than the ~45° low-bar bottom angle; sit hips back, keep eyes down on the floor 4-5 ft ahead, and avoid raising the chest upright."
+      fail_too_horizontal: "Torso leaned excessively forward (too horizontal); keep chest lifted and upper back tight to trap the bar over the midfoot."
+      pass: "Torso angle at the bottom is inclined near the ~45° low-bar position."
+
+  - id: BACK-ANGLE-ASCENT
+    name: "Hip Drive & Back Angle Stability on Ascent"
+    statement: "Initiate ascent by driving the hips/sacrum straight up ('hip drive'), not forward. Lifting the chest first makes the back too vertical and kills hip drive; flopping forward lets the back become too horizontal and shifts the bar ahead of midfoot."
+    source:
+      section: "Generating hip drive; Adding the bar; The Important Things You're Going to Do Wrong"
+      figures: ["Fig. 2-14", "Fig. 2-22"]
+      reference_page: null
+    assessability: partial
+    measurement:
+      metric: ascent_back_angle_change_deg
+      unit: "degrees"
+      kind: estimate
+      description: "Change in torso angle during early ascent (first 40% of upward travel from bottom): positive = chest lifting first (more vertical); negative = hips rising faster / torso flopping more horizontal."
+    document_threshold: null
+    threshold_origin: app_defined
+    app_parameters:
+      operator: between
+      min_change_deg: -12.0
+      max_change_deg: 12.0
+      notes: "Document provides no numerical angle-change cutoff; +/-12 deg during first 40% of ascent is an app-defined heuristic to flag severe chest-rise or torso collapse."
+    coaching_cues:
+      fail_chest_first: "Chest rose rapidly out of the bottom, making the back more vertical; think of a chain pulling the hips straight up out of the bottom."
+      fail_flop_forward: "Torso pitched further forward during the drive up; keep the upper back tight and chest up while driving the hips straight upward."
+      pass: "Torso maintained a stable incline during early ascent without collapsing forward or shooting the chest upright."
+
+  - id: BAR-MIDFOOT
+    name: "Barbell Alignment Over Midfoot"
+    statement: "The barbell must stay vertically aligned over the middle of the foot (arch of the foot, halfway between heel and toe) throughout the complete range of motion for balance and mechanical efficiency."
+    source:
+      section: "Loaded Human Movement"
+      figures: ["Fig. 2-5", "Fig. 2-6", "Fig. 2-7", "Fig. 2-22"]
+      reference_page: null
+    assessability: side_view_yes
+    measurement:
+      metric: bar_midfoot_mean_abs_offset_foot_frac
+      unit: "foot_lengths"
+      kind: estimate
+      description: "Mean absolute horizontal distance between tracked barbell and estimated midfoot ((heel_x + toe_x)/2), normalized by foot length."
+    document_threshold: "Directly over the middle of the foot (no numeric tolerance given; document notes deviation tolerance approaches zero at 1RM)."
+    threshold_origin: app_defined
+    app_parameters:
+      operator: lte
+      max_offset_foot_frac: 0.25
+      uncertainty_band: 0.04
+      notes: "Midfoot is estimated as midpoint of heel and foot_index keypoints; 0.25 foot-lengths tolerance is app-defined."
+    coaching_cues:
+      fail: "Barbell drifted away from the midfoot balance line; maintain a ~45° torso incline and keep weight balanced over the whole foot rather than shifting onto toes or heels."
+      pass: "Tracked barbell stayed closely aligned over the estimated midfoot line."
+
+  - id: BAR-PATH
+    name: "Vertical Barbell Path"
+    statement: "Gravity acts vertically downward, so a straight vertical line is the most efficient bar path. Horizontal movement forward or backward relative to the lifter wastes force and impairs leverage."
+    source:
+      section: "Loaded Human Movement"
+      figures: ["Fig. 2-3"]
+      reference_page: null
+    assessability: side_view_yes
+    measurement:
+      metric: bar_path_horizontal_range_norm
+      unit: "torso_lengths"
+      kind: estimate
+      description: "Total horizontal excursion (max bar_x - min bar_x) over the rep, normalized by torso length."
+    document_threshold: "Straight vertical line (no numeric excursion limit stated in document)."
+    threshold_origin: app_defined
+    app_parameters:
+      operator: lte
+      max_excursion_torso_frac: 0.14
+      uncertainty_band: 0.02
+      notes: "0.14 torso-lengths horizontal range limit is app-defined since the document states the ideal ('straight vertical line') qualitatively."
+    coaching_cues:
+      fail: "Barbell showed noticeable horizontal drift during the rep; stay balanced over the midfoot and drive hips straight up out of the bottom."
+      pass: "Barbell path remained nearly vertical with minimal horizontal excursion."
+
+  - id: HEELS-FLAT
+    name: "Heels Down / Feet Flat on Floor"
+    statement: "Feet must remain flat on the floor with heels down throughout the squat so balance stays anchored over the midfoot."
+    source:
+      section: "Loaded Human Movement; Generating hip drive"
+      figures: ["Fig. 2-13"]
+      reference_page: null
+    assessability: side_view_yes
+    measurement:
+      metric: max_heel_lift_foot_frac
+      unit: "foot_lengths"
+      kind: estimate
+      description: "Maximum upward rise of the heel keypoint relative to its standing baseline y-coordinate, normalized by foot length."
+    document_threshold: "Heels stay flat on the floor (no vertical millimeter threshold stated)."
+    threshold_origin: app_defined
+    app_parameters:
+      operator: lte
+      max_heel_lift_foot_frac: 0.09
+      uncertainty_band: 0.03
+      notes: "Allows minor keypoint jitter; >0.09 foot lengths upward heel rise indicates heel lift."
+    coaching_cues:
+      fail: "Heel appeared to lift off the floor, indicating forward weight shift; keep weight over the midfoot and drive the hips straight up."
+      pass: "Heels remained planted flat on the floor throughout the repetition."
+
+  - id: TEMPO
+    name: "Immediate Turnaround at Bottom (Stretch Reflex)"
+    statement: "Do not stop or pause at the bottom of the squat; go down and immediately come back up to use the stretch-shortening cycle rebound out of the bottom."
+    source:
+      section: "The Squat; Adding the bar"
+      figures: []
+      reference_page: null
+    assessability: side_view_yes
+    measurement:
+      metric: bottom_dwell_s
+      unit: "seconds"
+      kind: estimate
+      description: "Continuous duration spent within 0.03 torso-lengths of lowest hip vertical position."
+    document_threshold: "Do not stop at the bottom; immediately come back up (no numeric dwell limit stated)."
+    threshold_origin: app_defined
+    app_parameters:
+      operator: lte
+      max_dwell_s: 0.65
+      uncertainty_s: 0.15
+      notes: "0.65s dwell limit is app-defined to distinguish a continuous rebound from an intentional pause."
+    coaching_cues:
+      fail: "Extended pause detected at the bottom; descend under control and rebound immediately out of the bottom to capture the stretch reflex."
+      pass: "Smooth turnaround at the bottom without an extended pause."
+
+  - id: KNEE-FWD
+    name: "Knee Position Relative to Toes at Bottom"
+    statement: "At the bottom of the squat, the knees should be just a little in front of the toes (not driven far forward as in partial or front-squat patterns)."
+    source:
+      section: "Generating hip drive; Squat Depth - Safety and Importance"
+      figures: ["Fig. 2-13"]
+      reference_page: null
+    assessability: partial
+    measurement:
+      metric: knee_past_toe_foot_frac
+      unit: "foot_lengths"
+      kind: estimate
+      description: "Horizontal offset of knee relative to foot_index (toe) in facing direction at bottom frame, normalized by foot length."
+    document_threshold: null
+    threshold_origin: none
+    app_parameters:
+      observational_only: true
+      min_side_view_confidence: 0.78
+      notes: "Document gives no numerical limit ('just a little in front of the toes'); reported as an observation or cannot_assess if camera is oblique."
+    coaching_cues:
+      observe: "Observe whether knees sit just slightly ahead of toes rather than drifting far forward or collapsing inward."
+
+  - id: HEAD-GAZE
+    name: "Head & Eye Gaze Downward (4-5 ft Ahead)"
+    statement: "Keep chin slightly down and eyes fixed on a spot on the floor 4-5 feet ahead (or low on a front wall) to preserve neutral cervical spine and enable hip drive; never look up at the ceiling."
+    source:
+      section: "Generating hip drive; The Important Things You're Going to Do Wrong"
+      figures: ["Fig. 2-15", "Fig. 2-16"]
+      reference_page: null
+    assessability: partial
+    measurement:
+      metric: head_pitch_deg
+      unit: "degrees"
+      kind: estimate
+      description: "Angle of ear-to-nose vector relative to horizontal (negative = angled downward toward floor, positive = tilted upward)."
+    document_threshold: null
+    threshold_origin: app_defined
+    app_parameters:
+      max_upward_pitch_deg: 8.0
+      min_head_visibility: 0.70
+      notes: "Eye gaze cannot be directly measured from pose landmarks; head-pitch proxy is low-confidence and returns cannot_assess unless clearly tilted upward with high keypoint visibility."
+    coaching_cues:
+      fail: "Head appeared tilted upward; keep chin slightly down and eyes fixed on a floor spot 4-5 ft ahead to protect the neck and keep hip drive engaged."
+      pass: "Head posture appears neutral/downward consistent with looking at the floor ahead."
+
+  - id: BAR-PLACEMENT
+    name: "Low-Bar Placement Below Spine of Scapula"
+    statement: "Place the barbell in the lowest secure position on the back, immediately below the spine of the scapula on the posterior deltoid shelf — not high on top of the traps."
+    source:
+      section: "Loaded Human Movement; Adding the bar"
+      figures: ["Fig. 2-8", "Fig. 2-19", "Fig. 2-20"]
+      reference_page: null
+    assessability: partial
+    measurement:
+      metric: bar_to_shoulder_y_norm
+      unit: "torso_lengths"
+      kind: estimate
+      description: "Vertical offset between tracked bar center and shoulder keypoint (often occluded by plates from the side)."
+    document_threshold: null
+    threshold_origin: none
+    app_parameters:
+      usually_cannot_assess: true
+      notes: "Side-view plates typically obscure the scapular spine; default to cannot_assess unless unoccluded bar position on upper traps/neck is unambiguous."
+    coaching_cues:
+      observe: "Verify manually that the bar rests just below the spine of the scapula rather than on top of the upper traps."
+
+  - id: WALKOUT
+    name: "Safe Unrack, Short Step Back & Forward Rerack"
+    statement: "Unrack with both feet under the bar, step backward just one step out of the rack, and never step backward to rerack (walk forward until the bar touches the rack uprights)."
+    source:
+      section: "Adding the bar"
+      figures: ["Fig. 2-21"]
+      reference_page: null
+    assessability: partial
+    measurement:
+      metric: walkout_observed
+      unit: "boolean"
+      kind: observed
+      description: "Whether unrack/rerack phases are visible in the uploaded clip."
+    document_threshold: null
+    threshold_origin: none
+    app_parameters:
+      requires_rack_context: true
+      notes: "Most clipped squat videos begin after walkout; return cannot_assess when unrack/rerack are absent or rack is out of frame."
+    coaching_cues:
+      observe: "Step back only one step with both feet under the bar; walk forward into the uprights to rerack."
+
+  - id: RACK-HEIGHT
+    name: "Mid-Sternum Rack Height"
+    statement: "Set the barbell in the rack hooks at approximately mid-sternum height (better slightly too low than too high)."
+    source:
+      section: "Adding the bar; The Important Things You're Going to Do Wrong"
+      figures: []
+      reference_page: null
+    assessability: partial
+    measurement:
+      metric: rack_visible
+      unit: "boolean"
+      kind: observed
+      description: "Whether rack J-hooks and lifter standing next to racked bar are visible."
+    document_threshold: "Approximately mid-sternum level."
+    threshold_origin: document
+    app_parameters:
+      requires_rack_context: true
+      notes: "Returns cannot_assess unless the racked bar and standing lifter are both clearly framed before unrack."
+    coaching_cues:
+      observe: "Set hooks near mid-sternum so you unrack by extending hips/knees rather than tiptoeing."
+
+  # --- Non-assessable from a side view ---
+  - id: KNEES-OUT
+    name: "Knees Track Parallel to Feet"
+    statement: "Shove the knees out during the descent and bottom so the femurs stay parallel to the feet and do not cave inward."
+    source:
+      section: "Loaded Human Movement; Generating hip drive; The Important Things You're Going to Do Wrong"
+      figures: ["Fig. 2-13"]
+      reference_page: null
+    assessability: no
+    cannot_assess_reason: "Medial/lateral knee tracking (valgus/varus) relative to foot alignment is perpendicular to a side-view camera and requires a front or ~45° oblique view."
+
+  - id: STANCE
+    name: "Shoulder-Width Heels & ~30° Toe-Out Stance"
+    statement: "Heels should be approximately shoulder-width apart with toes pointed outward at about 30 degrees."
+    source:
+      section: "Generating hip drive; The Important Things You're Going to Do Wrong"
+      figures: ["Fig. 2-12"]
+      reference_page: null
+    assessability: no
+    cannot_assess_reason: "Stance width and 30° toe-out angle lie in the transverse/frontal plane and cannot be measured from a side profile."
+
+  - id: GRIP-WRIST
+    name: "Even Grip, Thumbs Over Bar & Straight Wrists"
+    statement: "Take an even grip between the 16-17 in and 32 in knurling marks, place thumbs on top of the bar, keep wrists straight with forearms, and crank elbows up."
+    source:
+      section: "Adding the bar"
+      figures: ["Fig. 2-17", "Fig. 2-18"]
+      reference_page: null
+    assessability: no
+    cannot_assess_reason: "Grip symmetry, knurling placement, thumb position, and wrist straightness are obscured by plates and arm overlap in a side view; requires a rear or rear-oblique view."
+
+  - id: BACK-FLAT
+    name: "Flat/Extended Lumbar & Thoracic Spine"
+    statement: "Hold the lumbar and thoracic spine flat and rigid in normal anatomical extension throughout the squat without rounding."
+    source:
+      section: "Loaded Human Movement; Generating hip drive; Adding the bar"
+      figures: ["Fig. 2-22"]
+      reference_page: null
+    assessability: no
+    cannot_assess_reason: "2D pose estimation provides only hip and shoulder joint endpoints, forming a straight line segment that cannot detect spinal flexion or rounding."
