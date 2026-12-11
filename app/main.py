@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
+import tempfile
 import threading
 import uuid
 from pathlib import Path
@@ -19,15 +21,28 @@ from app.assessor import run_assessment_agent
 from app.engine import evaluate_evidence
 from app.models import AssessmentReport, EvidencePayload
 from app.skill_loader import load_skill
-from app.vision import extract_video_evidence
 
 load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-RUNS_DIR = BASE_DIR / "runs"
 STATIC_DIR = BASE_DIR / "static"
-RUNS_DIR.mkdir(parents=True, exist_ok=True)
-STATIC_DIR.mkdir(parents=True, exist_ok=True)
+IS_VERCEL = bool(os.getenv("VERCEL"))
+HAS_LOCAL_CV = (
+    not IS_VERCEL
+    and importlib.util.find_spec("cv2") is not None
+    and importlib.util.find_spec("mediapipe") is not None
+)
+
+if IS_VERCEL:
+    RUNS_DIR = Path(tempfile.gettempdir()) / "squat_coach_runs"
+else:
+    RUNS_DIR = BASE_DIR / "runs"
+
+try:
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    RUNS_DIR = Path(tempfile.gettempdir()) / "squat_coach_runs"
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 MAX_UPLOAD_MB = 100
@@ -56,6 +71,11 @@ class AssessRequest(BaseModel):
     vision_llm_usage: dict[str, Any] = {"used": False}
 
 
+class LocateBarRequest(BaseModel):
+    image_b64: str
+    shoulder_xy_norm: tuple[float, float] | None = None
+
+
 def _update_job(job_id: str, **updates: Any) -> None:
     with JOBS_LOCK:
         if job_id in JOBS:
@@ -74,6 +94,8 @@ def _run_pipeline(
 
         def _prog(pct: int, msg: str) -> None:
             _update_job(job_id, progress=pct, stage=msg)
+
+        from app.vision import extract_video_evidence
 
         evidence, vision_llm_usage = extract_video_evidence(
             video_path=video_path,
@@ -118,14 +140,14 @@ def _run_pipeline(
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok"}
+    return {"status": "ok", "server_cv": HAS_LOCAL_CV, "vercel": IS_VERCEL}
 
 
 @app.get("/api/config")
 def get_config() -> dict[str, Any]:
     return {
-        "server_cv": True,
-        "execution_mode": "local_python_cv",
+        "server_cv": HAS_LOCAL_CV,
+        "execution_mode": "local_python_cv" if HAS_LOCAL_CV else "vercel_browser_cv",
         "supported_formats": sorted(ALLOWED_EXTENSIONS),
         "browser_playback_recommended": [".mp4", ".webm"],
         "max_upload_mb": MAX_UPLOAD_MB,
@@ -143,6 +165,65 @@ def get_config() -> dict[str, Any]:
 @app.get("/api/skill")
 def get_skill() -> dict[str, Any]:
     return load_skill()
+
+
+@app.post("/api/locate-bar")
+def locate_bar_vision(req: LocateBarRequest) -> dict[str, Any]:
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        return {"found": False, "usage": {"used": False, "reason": "ANTHROPIC_API_KEY not set"}}
+    try:
+        import anthropic
+
+        model = os.getenv("ANTHROPIC_VISION_MODEL", os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-20250514"))
+        hint = ""
+        if req.shoulder_xy_norm is not None:
+            hint = f" Hint: visible shoulder landmark is near (x={req.shoulder_xy_norm[0]:.3f}, y={req.shoulder_xy_norm[1]:.3f})."
+        prompt = (
+            "Locate the center of the barbell end/plate sleeve resting on the lifter's upper back in this side-view frame. "
+            "If plates are visible, return the center of the circular plate/sleeve. "
+            "If no barbell is clearly visible, set bar_found=false.\n"
+            f"{hint}\n"
+            'Return ONLY valid JSON: {"bar_found": bool, "x_norm": float, "y_norm": float, "box_size_norm": float, "reason": str}.'
+        )
+        client = anthropic.Anthropic(api_key=api_key)
+        resp = client.messages.create(
+            model=model,
+            max_tokens=220,
+            temperature=0.0,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": req.image_b64}},
+                        {"type": "text", "text": prompt},
+                    ],
+                }
+            ],
+        )
+        raw_text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text").strip()
+        if "```" in raw_text:
+            raw_text = raw_text.split("```")[1]
+            if raw_text.lstrip().startswith("json"):
+                raw_text = raw_text.lstrip()[4:]
+        parsed = json.loads(raw_text.strip())
+        usage = {
+            "used": True,
+            "model": model,
+            "input_tokens": getattr(resp.usage, "input_tokens", 0),
+            "output_tokens": getattr(resp.usage, "output_tokens", 0),
+        }
+        if not parsed.get("bar_found"):
+            return {"found": False, "usage": usage}
+        return {
+            "found": True,
+            "x_norm": float(parsed["x_norm"]),
+            "y_norm": float(parsed["y_norm"]),
+            "box_size_norm": max(0.05, min(0.18, float(parsed.get("box_size_norm", 0.08)))),
+            "usage": usage,
+        }
+    except Exception as exc:
+        return {"found": False, "usage": {"used": True, "error": str(exc)}}
 
 
 @app.post("/api/assess")
@@ -170,6 +251,11 @@ async def analyze_video(
     manual_bar_y: float | None = Form(default=None),
     manual_bar_frame: int | None = Form(default=None),
 ) -> dict[str, str]:
+    if not HAS_LOCAL_CV:
+        raise HTTPException(
+            status_code=400,
+            detail="Server-side video analysis is unavailable in serverless mode; use browser CV + /api/assess.",
+        )
     filename = file.filename or "upload.mp4"
     ext = Path(filename).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
@@ -341,4 +427,5 @@ def index() -> FileResponse:
     return FileResponse(index_path)
 
 
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+if STATIC_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
