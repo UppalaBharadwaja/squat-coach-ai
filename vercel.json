@@ -1,13 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/static/(.*)", "destination": "/static/$1" },
-    { "source": "/", "destination": "/static/index.html" }
-  ],
   "functions": {
-    "api/index.py": {
-      "includeFiles": "skill/**",
+    "app/main.py": {
+      "includeFiles": [
+        "skill/**/*",
+        "static/**/*"
+      ],
+      "excludeFiles": "{tests/**,samples/**,models/**,runs/**}",
       "maxDuration": 30
     }
   }
